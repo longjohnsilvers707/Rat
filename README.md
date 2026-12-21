@@ -35,7 +35,7 @@ python tools/export_scans.py examples/config.json -o study_scans.json
 ```
 
 **2. Send raters the link and the scans file.** They open the app, enter their name, choose
-**Open file…** (or drop the file on the page), draw, and press **Download my masks**.
+**Open file…** (or drop files on the page; scans and masks files can be opened together), draw, and press **Download my masks**.
 The scans file never leaves their computer.
 
 **3. Collect the masks.**

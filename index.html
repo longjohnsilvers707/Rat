@@ -248,19 +248,23 @@ function renderDice(){const el=$("dice"),sc=scan();if(!S.cmp||!sc){el.textConten
   el.append(b,document.createTextNode(st.name+" on this scan, over "+r.n+" slice"+(r.n>1?"s":"")+" you've both done. Your area is "+(r.B?Math.round(100*r.A/r.B):"—")+"% of theirs."))}
 
 // ---------- files
-async function openFiles(files){for(const f of files){let txt,j;try{txt=await f.text();j=JSON.parse(txt)}catch{toast(f.name+" isn't a ROI Draw file.");continue}
-  try{if(j.format==="roi-draw-scans"){const pk=addPack(j,false);idb.put(pk.name,txt).catch(()=>toast("Opened, but this browser won't keep it for next time. Open it again after reloading."));renderScans();openScan(pk.scans[0].tag);toast("Opened "+pk.scans.length+" scan"+(pk.scans.length>1?"s":"")+" from "+f.name+".")}
-    else if(j.format==="roi-draw-masks")addMasks(j,f.name);else toast(f.name+" isn't a ROI Draw scans or masks file.")}
-  catch(e){toast("Couldn't open "+f.name+": "+e.message)}}}
-function addMasks(j,src){if(j.version!==2||!j.drawings)throw new Error("not a version 2 ROI Draw masks file");
+async function openFiles(files){const msgs=[],items=[];
+  for(const f of files){try{const txt=await f.text();items.push({f,txt,j:JSON.parse(txt)})}catch{msgs.push(f.name+" isn't a ROI Draw file.")}}
+  // scans first, so masks opened in the same batch find their scans
+  items.sort((a,b)=>(b.j.format==="roi-draw-scans")-(a.j.format==="roi-draw-scans"));let opened=null;
+  for(const{f,txt,j}of items){try{if(j.format==="roi-draw-scans"){const pk=addPack(j,false);opened=opened||pk;idb.put(pk.name,txt).catch(()=>msgs.push("This browser won't keep "+f.name+" for next time; open it again after reloading."));msgs.push("Opened "+pk.scans.length+" scan"+(pk.scans.length>1?"s":"")+" from "+f.name+".")}
+      else if(j.format==="roi-draw-masks")msgs.push(addMasks(j,f.name,true));else msgs.push(f.name+" isn't a ROI Draw scans or masks file.")}
+    catch(e){msgs.push("Couldn't open "+f.name+": "+e.message)}}
+  renderScans();if(opened)openScan(opened.scans[0].tag);else{draw();renderDice()}if(msgs.length)toast(msgs.join(" "))}
+function addMasks(j,src,quiet){let msg;if(j.version!==2||!j.drawings)throw new Error("not a version 2 ROI Draw masks file");
   const who=String(j.rater||src.replace(/\.json$/i,"")).trim();
   if(j.scans){for(const t in j.scans)if(!geo[t])geo[t]=j.scans[t];lsSet(LSK.geo,geo)}
   const tags=[...new Set(Object.values(j.drawings).map(p=>p.tag))],missing=tags.filter(t=>!SCANS[t]);
   const tail=missing.length?" Open the scans file for "+missing.join(", ")+" to see them.":"";
   if(rater&&who.toLowerCase()===rater.toLowerCase()){let n=0;for(const k in j.drawings){const p=j.drawings[k];if(!store[k]||p.saved_at>store[k].saved_at){store[k]=p;delete masks[k];n++}}
-    persist();toast((n?"Restored "+n+" of your drawings from "+src+".":src+" has nothing newer than what's here.")+tail)}
-  else{refs[who]={drawings:j.drawings,src,loaded_at:new Date().toISOString()};if(!lsSet(LSK.refs,refs))toast("Loaded, but this browser won't keep it for next time.");S.cmp=who;fillCmp();toast("Loaded "+who+"'s masks: their outline shows in yellow."+tail)}
-  renderScans();draw();renderDice()}
+    persist();msg=(n?"Restored "+n+" of your drawings from "+src+".":src+" has nothing newer than what's here.")+tail}
+  else{refs[who]={drawings:j.drawings,src,loaded_at:new Date().toISOString()};if(!lsSet(LSK.refs,refs))toast("Loaded, but this browser won't keep it for next time.");S.cmp=who;fillCmp();msg="Loaded "+who+"'s masks: their outline shows in yellow."+tail}
+  if(quiet)return msg;toast(msg);renderScans();draw();renderDice()}
 $("openBtn").onclick=()=>$("fileIn").click();
 $("fileIn").onchange=e=>{openFiles([...e.target.files]);e.target.value=""};
 let dragN=0;const hasFiles=e=>[...(e.dataTransfer?.types||[])].includes("Files");
