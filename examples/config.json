@@ -1,0 +1,19 @@
+{
+  "name": "My study",
+  "plane": "coronal",
+  "structures": [
+    {"id": "cc", "name": "Corpus callosum", "color": "#33d17a", "labels": [3, 4]},
+    {"id": "lh", "name": "Left hippocampus", "color": "#2f9bff", "labels": [1]},
+    {"id": "rh", "name": "Right hippocampus", "color": "#ff7a1a", "labels": [2]}
+  ],
+  "scans": [
+    {
+      "tag": "rat01",
+      "label": "Rat 01 · week 4",
+      "layers": {"b0": "rat01/b0.nii.gz", "FA": "rat01/fa.nii.gz", "T2": "rat01/t2_in_dwi.nii.gz"},
+      "rgb": {"Colour FA": "rat01/colour_fa.nii.gz"},
+      "labels": "rat01/atlas_labels.nii.gz",
+      "mask": "rat01/brain_mask.nii.gz"
+    }
+  ]
+}

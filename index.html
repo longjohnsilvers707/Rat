@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ROI Draw</title>
+<meta name="description" content="Hand-draw regions of interest on MRI slices in the browser and share the masks as one small file. Nothing is uploaded.">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='7' fill='%2315171a'/%3E%3Cpath d='M7 21c0-8 4-12 9-12s9 4 9 12' fill='none' stroke='%2333d17a' stroke-width='3.2' stroke-linecap='round'/%3E%3Ccircle cx='11' cy='21' r='2.6' fill='%232f9bff'/%3E%3Ccircle cx='21' cy='21' r='2.6' fill='%23ff7a1a'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=IBM+Plex+Mono:wght@500&display=swap" rel="stylesheet">
+<style>
+/* A reading-room workstation: worklist left, the slice large on black in the middle, slice strip below.
+   Graphite ground, black light box, structure colours carried through outlines, thumbnails and progress. */
+:root{color-scheme:light dark;--bg:light-dark(#eef0f2,#15171a);--panel:light-dark(#fff,#1d2024);--line:light-dark(#d5d9de,#2c3035);--ink:light-dark(#16191d,#e8eaed);--mute:light-dark(#5b636c,#9aa3ad);--acc:light-dark(#0b63c9,#4d9fff);--warn:light-dark(#a35200,#ffb35c);--cmp:#ffd60a;--ok:light-dark(#1a7f45,#4ad98a)}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "IBM Plex Sans",system-ui,sans-serif;overflow-x:clip}
+h1{font-size:20px;line-height:1.15;margin:0;font-weight:600;display:flex;align-items:center;gap:10px;white-space:nowrap}
+h1 svg{flex:none}
+.top{display:flex;flex-wrap:wrap;gap:10px 16px;align-items:center;padding:10px max(2vw,14px);border-bottom:1px solid var(--line);background:var(--panel);position:sticky;top:0;z-index:5}
+.chip{border:1px solid var(--line);background:var(--bg);color:inherit;font:inherit;font-size:14px;border-radius:999px;padding:4px 14px;cursor:pointer;min-height:34px}
+.chip b{font-weight:600}
+#save{font-size:13px;color:var(--mute)}#save.bad{color:var(--warn);font-weight:500}
+.acts{display:flex;flex-wrap:wrap;gap:8px;margin-left:auto}
+.wrap{display:grid;grid-template-columns:270px minmax(0,1fr);min-height:calc(100vh - 56px)}
+aside{border-right:1px solid var(--line);background:var(--panel);padding:14px;display:flex;flex-direction:column;gap:14px}
+aside h2{font-size:12px;letter-spacing:.06em;text-transform:uppercase;font-weight:600;color:var(--mute);margin:0 0 8px}
+.pk{display:flex;justify-content:space-between;align-items:center;font-size:13px;font-weight:600;margin:4px 0 6px;color:var(--mute)}
+.pk .x{border:0;background:none;color:var(--mute);font-size:18px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:6px}
+.pk .x:hover{background:var(--bg);color:var(--ink)}
+.scan{display:block;width:100%;text-align:left;border:1px solid var(--line);background:none;color:inherit;font:inherit;border-radius:8px;padding:9px 12px;margin-bottom:8px;cursor:pointer;min-height:44px}
+.scan[aria-current=true]{border-color:var(--acc);box-shadow:inset 3px 0 0 var(--acc)}
+.scan b{display:block;font-weight:600}.scan small{color:var(--mute);font-size:13px;display:block}
+.bar{height:5px;background:var(--line);border-radius:3px;margin-top:6px;overflow:hidden}.bar i{display:block;height:100%;background:var(--sc,var(--acc))}
+.empty{font-size:14px;color:var(--mute);margin:0}
+select{font:inherit;font-size:14px;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-height:38px;max-width:100%}
+.cmprow{display:flex;gap:6px}.cmprow select{flex:1}
+#dice{font-size:14px;margin:8px 0 0;color:var(--mute)}#dice b{color:var(--ink);font:600 22px/1.2 "IBM Plex Sans",sans-serif;display:block}
+.howto{font-size:13px;color:var(--mute);border-top:1px solid var(--line);padding-top:12px;margin-top:auto}
+.howto p{margin:0 0 6px}
+kbd{font:500 12px "IBM Plex Mono",monospace;border:1px solid var(--line);border-radius:4px;padding:0 4px;background:var(--bg)}
+main{padding:12px max(2vw,14px);display:flex;flex-direction:column;gap:10px}
+.tools{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.grp{display:flex;border:1px solid var(--line);border-radius:8px;overflow:hidden;background:var(--panel)}
+.grp button{border:0;border-right:1px solid var(--line);background:none;color:inherit;font:inherit;font-size:14px;padding:0 12px;min-height:40px;cursor:pointer;white-space:nowrap}
+.grp button:last-child{border-right:0}
+.grp button[aria-pressed=true]{background:var(--acc);color:#fff}
+.grp button:disabled{opacity:.4;cursor:default}
+.btn{border:1px solid var(--line);background:var(--panel);color:inherit;font:inherit;font-size:14px;border-radius:8px;padding:0 14px;min-height:40px;cursor:pointer;white-space:nowrap}
+.btn.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:500}
+.btn:hover,.grp button:hover:not(:disabled),.chip:hover{filter:brightness(1.08)}
+.btn:disabled{opacity:.45;cursor:default;filter:none}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--cmp);margin-left:8px;vertical-align:1px}
+.dot[hidden]{display:none}
+.sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px;vertical-align:0}
+label.chk{display:flex;gap:6px;align-items:center;font-size:14px;min-height:40px;padding:0 4px}
+label.chk:has(input:disabled){opacity:.45}
+input[type=range]{width:110px}
+.box{position:relative;background:#000;border-radius:10px;display:flex;justify-content:center;align-items:center;padding:28px 34px;user-select:none;min-height:300px}
+.box canvas{image-rendering:pixelated;touch-action:none;cursor:crosshair;max-width:100%}
+.ori{position:absolute;color:#9aa3ad;font:500 13px "IBM Plex Mono",monospace}
+.ori.l{left:12px;top:50%}.ori.r{right:12px;top:50%}.ori.t{top:6px;left:50%;transform:translateX(-50%)}
+.hud{position:absolute;left:12px;bottom:6px;right:12px;color:#cfd5db;font:500 12px "IBM Plex Mono",monospace;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.note{font-size:14px;color:var(--warn);min-height:21px;margin:0}
+.strip{position:relative;display:flex;gap:6px;overflow-x:auto;padding:4px 2px 8px;scroll-snap-type:x proximity}
+.th{flex:none;border:2px solid transparent;border-radius:6px;padding:0;background:#000;cursor:pointer;position:relative;scroll-snap-align:center}
+.th[aria-current=true]{border-color:var(--acc)}
+.th canvas{display:block;image-rendering:pixelated;border-radius:4px}
+.th span{position:absolute;left:3px;top:1px;color:#dfe3e7;font:500 11px "IBM Plex Mono",monospace;text-shadow:0 0 3px #000}
+.th em{position:absolute;right:4px;top:4px;width:9px;height:9px;border-radius:50%;border:1.5px solid transparent}
+.th em.ref{border-color:#e9e9e9}.th em.drawn{background:var(--sc);border-color:var(--sc)}.th em.none{background:#8c949c;border-color:#8c949c}
+.legend{display:flex;flex-wrap:wrap;gap:4px 16px;font-size:13px;color:var(--mute)}
+.legend em{display:inline-block;width:9px;height:9px;border-radius:50%;border:1.5px solid #8c949c;margin-right:5px;vertical-align:-1px}
+dialog{border:1px solid var(--line);border-radius:14px;background:var(--panel);color:var(--ink);width:min(560px,92vw);padding:24px 26px}
+dialog::backdrop{background:rgb(0 0 0/.6)}
+dialog h2{margin:0 0 6px;font-size:21px}
+dialog ol{padding-left:22px;margin:12px 0}dialog li{margin-bottom:6px}
+dialog .mute{color:var(--mute);font-size:14px}
+dialog label{display:block;font-weight:500;margin:14px 0 6px}
+dialog input[type=text]{font:inherit;padding:8px 12px;border:1px solid var(--line);border-radius:8px;background:var(--bg);color:inherit;width:100%;min-height:42px}
+dialog .row{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
+dialog table{border-collapse:collapse;font-size:14px;width:100%}dialog td{padding:3px 8px 3px 0;vertical-align:top}
+#drop{position:fixed;inset:0;background:rgb(11 99 201/.22);border:3px dashed var(--acc);display:grid;place-items:center;font-size:22px;font-weight:600;z-index:20;pointer-events:none;color:#fff;text-shadow:0 1px 6px #000}
+#drop[hidden]{display:none}
+#toast{position:fixed;right:16px;bottom:16px;max-width:min(420px,90vw);background:var(--ink);color:var(--panel);padding:10px 14px;border-radius:10px;font-size:14px;box-shadow:0 6px 24px rgb(0 0 0/.3);opacity:0;transform:translateY(8px);pointer-events:none;z-index:30}
+#toast.on{opacity:1;transform:none}
+@media(prefers-reduced-motion:no-preference){#toast{transition:opacity .2s,transform .2s}.bar i{transition:width .3s}}
+@media(max-width:900px){.wrap{grid-template-columns:minmax(0,1fr)}aside{border-right:0;border-bottom:1px solid var(--line)}.howto{display:none}.acts{margin-left:0}}
+</style></head><body>
+<header class="top">
+  <h1><svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#15171a"/><path d="M7 21c0-8 4-12 9-12s9 4 9 12" fill="none" stroke="#33d17a" stroke-width="3.2" stroke-linecap="round"/><circle cx="11" cy="21" r="2.6" fill="#2f9bff"/><circle cx="21" cy="21" r="2.6" fill="#ff7a1a"/></svg>ROI Draw</h1>
+  <button class="chip" id="who" title="Change who is drawing">Drawing as <b id="whoName">…</b></button>
+  <span id="save" role="status">Loading…</span>
+  <div class="acts">
+    <button class="btn" id="openBtn" title="Open a scans file or someone's masks file (or drop it on the page)">Open file…</button>
+    <button class="btn pri" id="dl">Download my masks<span class="dot" id="dlDot" hidden title="Changes since your last download"></span></button>
+    <button class="btn" id="helpBtn" aria-label="Help">?</button>
+  </div>
+  <input type="file" id="fileIn" accept=".json,application/json" multiple hidden>
+</header>
+<div class="wrap">
+<aside>
+  <section><h2>Scans</h2><div id="scans"><p class="empty">Loading…</p></div></section>
+  <section id="cmpBox" hidden><h2>Compare with</h2>
+    <div class="cmprow"><select id="cmp" aria-label="Compare with another rater"></select><button class="btn" id="cmpDel" title="Forget this rater's masks">Remove</button></div>
+    <p id="dice" aria-live="polite"></p></section>
+  <div class="howto">
+    <p><b>Draw:</b> left-drag paints, right-drag erases. <kbd>B</kbd> paint, <kbd>E</kbd> erase, <kbd>F</kbd> fill an enclosed outline.</p>
+    <p><kbd>[</kbd> <kbd>]</kbd> brush, <kbd>←</kbd> <kbd>→</kbd> slices, <kbd>Ctrl Z</kbd> / <kbd>Ctrl Y</kbd> undo / redo, <kbd>N</kbd> structure absent here, <kbd>R</kbd> reference outline, <kbd>1</kbd>–<kbd>9</kbd> image layer.</p>
+  </div>
+</aside>
+<main>
+  <div class="tools">
+    <div class="grp" role="group" aria-label="Structure" id="stGrp"></div>
+    <div class="grp" role="group" aria-label="Tool"><button data-tool="paint">Paint</button><button data-tool="erase">Erase</button><button data-tool="fill">Fill</button></div>
+    <div class="grp" role="group" aria-label="Brush size"><button data-sz="1">1 px</button><button data-sz="2">3 px</button><button data-sz="3">5 px</button></div>
+    <button class="btn" id="undo">Undo</button><button class="btn" id="redo">Redo</button>
+  </div>
+  <div class="tools">
+    <div class="grp" role="group" aria-label="Image layer" id="bgGrp"></div>
+    <label class="chk">Contrast <input type="range" id="gain" min="0.5" max="3" step="0.1" value="1.2"></label>
+    <label class="chk"><input type="checkbox" id="ref" checked> Reference outline</label>
+    <label class="chk"><input type="checkbox" id="oth" checked> Other structures</label>
+    <button class="btn" id="copyRef" title="Paint the reference outline's area into this slice, as a starting point">Fill from reference</button><button class="btn" id="copyCmp" hidden>Copy compared outline</button>
+    <button class="btn" id="clear">Clear slice</button>
+    <button class="btn" id="none" title="Record that this structure isn't on this slice">Not on this slice</button>
+  </div>
+  <div class="box" id="box"><span class="ori t" id="oT"></span><span class="ori l" id="oL"></span><span class="ori r" id="oR"></span><canvas id="cv" width="10" height="10" aria-label="Slice drawing canvas"></canvas><span class="hud" id="hud"></span></div>
+  <p class="note" id="note"></p>
+  <div class="legend" id="legend"></div>
+  <div class="strip" id="strip" aria-label="Slices"></div>
+</main></div>
+
+<dialog id="welcome">
+  <form id="wForm" method="dialog">
+    <h2 id="wTitle">Welcome to ROI Draw</h2>
+    <div id="wIntro">
+      <p>Hand-draw regions of interest on MRI slices, then send your masks back as one small file.</p>
+      <ol><li><b>Open the scans file</b> you were sent, or try the built-in demo scan.</li>
+        <li><b>Paint</b> each structure on every slice where it appears. Mark the slices where it's absent.</li>
+        <li><b>Download my masks</b> and send the file back. That's it.</li></ol>
+      <p class="mute">Everything stays in this browser. Nothing is uploaded anywhere.</p>
+    </div>
+    <label for="wName">Your name or initials</label>
+    <input id="wName" type="text" autocomplete="name" required maxlength="40" placeholder="e.g. Jordan S.">
+    <p class="mute">Saved with every drawing, so masks from different people never get mixed up.</p>
+    <div class="row"><button type="button" class="btn" id="wCancel" hidden>Cancel</button><button class="btn pri" id="wGo">Start drawing</button></div>
+  </form>
+</dialog>
+
+<dialog id="help">
+  <h2>How ROI Draw works</h2>
+  <ol><li><b>Open file…</b> takes a <i>scans file</i> (made with <code>tools/export_scans.py</code>) or a <i>masks file</i> someone downloaded from here. You can also drop files on the page.</li>
+    <li>Pick a structure and paint it slice by slice. If a structure isn't on a slice, press <b>Not on this slice</b> so it counts as done.</li>
+    <li><b>Download my masks</b> saves one <code>.json</code> file with everything you drew. Send it back by email or chat.</li>
+    <li>Open someone else's masks file to see their outline in <span style="color:var(--cmp)">yellow</span> and your Dice agreement with them.</li>
+    <li>Opening your own masks file (same name) restores your drawings, for example on another computer.</li></ol>
+  <table><tr><td><kbd>B</kbd> <kbd>E</kbd> <kbd>F</kbd></td><td>paint, erase, fill an enclosed outline</td></tr>
+    <tr><td>right-drag</td><td>erase</td></tr><tr><td><kbd>[</kbd> <kbd>]</kbd></td><td>brush size</td></tr>
+    <tr><td><kbd>←</kbd> <kbd>→</kbd></td><td>previous / next slice</td></tr><tr><td><kbd>Ctrl Z</kbd> <kbd>Ctrl Y</kbd></td><td>undo / redo</td></tr>
+    <tr><td><kbd>N</kbd></td><td>structure not on this slice</td></tr><tr><td><kbd>R</kbd></td><td>reference outline on / off</td></tr>
+    <tr><td><kbd>1</kbd>–<kbd>9</kbd></td><td>image layer</td></tr></table>
+  <p class="mute">Your drawings are kept in this browser's storage until you clear site data. Download them to keep a copy.</p>
+  <div class="row"><button class="btn pri" id="helpClose">Got it</button></div>
+</dialog>
+<div id="drop" hidden>Drop a scans or masks file</div>
+<div id="toast" role="status" aria-live="polite"></div>
+
+<script>
+{
+"use strict";
+const DEFAULTS_URL="data/defaults.json",DEMO_URL="data/demo.json",DEMO_MASKS="data/demo_masks_sample.json";
+const $=id=>document.getElementById(id);
+const key=(t,st,z)=>t+"__"+st+"__z"+z;
+const b64=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const hex=c=>{const n=parseInt(String(c).replace("#",""),16);return[(n>>16)&255,(n>>8)&255,n&255]};
+function rle(m){const r=[];let v=0,n=0;for(let i=0;i<m.length;i++){if(m[i]===v)n++;else{r.push(n);v=1-v;n=1}}r.push(n);return r.join(",")}
+function unrle(s,len){const m=new Uint8Array(len);let p=0,v=0;for(const n of s.split(",").map(Number)){if(v)m.fill(1,p,p+n);p+=n;v=1-v}return m}
+function count(m){let n=0;for(let i=0;i<m.length;i++)n+=m[i];return n}
+const LSK={rater:"roidraw.rater",mine:r=>"roidraw.mine."+r.toLowerCase(),dl:r=>"roidraw.dl."+r.toLowerCase(),refs:"roidraw.refs",geo:"roidraw.geo"};
+const lsGet=(k,d)=>{try{const v=localStorage.getItem(k);return v?JSON.parse(v):d}catch{return d}};
+const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v));return true}catch{return false}};
+const idb=(()=>{let p;const open=()=>p||(p=new Promise((res,rej)=>{const r=indexedDB.open("roidraw",1);r.onupgradeneeded=()=>r.result.createObjectStore("packs");r.onsuccess=()=>res(r.result);r.onerror=()=>rej(r.error)}));
+  const run=async(mode,fn)=>{const db=await open();return new Promise((res,rej)=>{const t=db.transaction("packs",mode),r=fn(t.objectStore("packs"));t.oncomplete=()=>res(r&&r.result);t.onerror=()=>rej(t.error)})};
+  return{put:(k,v)=>run("readwrite",s=>s.put(v,k)),del:k=>run("readwrite",s=>s.delete(k)),all:()=>run("readonly",s=>s.getAll())}})();
+
+const S={tag:null,si:0,st:null,tool:"paint",sz:1,bg:null,gain:1.2,ref:true,oth:true,cmp:""};
+const packs=[],SCANS={},masks={},refCache={},undo={},redo={};
+let rater=null,store={},geo=lsGet(LSK.geo,{}),refs=lsGet(LSK.refs,{}),scale=8,toastT=null;
+
+function toast(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove("on"),5200)}
+function setSave(t,bad){const e=$("save");e.textContent=t;e.classList.toggle("bad",!!bad)}
+const scan=()=>SCANS[S.tag];
+const structOf=(sc,id)=>sc&&sc.pack.structs.find(s=>s.id===id);
+
+// ---------- scans files
+function addPack(j,builtin){
+  if(j.format!=="roi-draw-scans"||j.version!==2||!Array.isArray(j.scans))throw new Error("not a version 2 ROI Draw scans file");
+  const name=j.name||"Scans";
+  const old=packs.findIndex(p=>p.name===name&&!!p.builtin===!!builtin);if(old>=0){for(const sc of packs[old].scans)delete SCANS[sc.tag];packs.splice(old,1)}
+  if(!builtin)for(let d=packs.length-1;d>=0;d--)if(packs[d].builtin){for(const sc of packs[d].scans)delete SCANS[sc.tag];packs.splice(d,1)}
+  const structs=(j.structures||[]).map(s=>({...s,rgb:hex(s.color||"#33d17a"),labels:s.labels||[]}));
+  if(!structs.length)throw new Error("the scans file lists no structures");
+  const pk={name,builtin:!!builtin,structs,scans:[]};
+  for(const sc of j.scans){const n=sc.w*sc.h;
+    for(const s of sc.slices){s._l={};for(const L of sc.layers){s._l[L.id]=b64(s.layers[L.id]);if(s._l[L.id].length!==n*(L.rgb?3:1))throw new Error(sc.tag+": slice "+s.z+" has the wrong size")}delete s.layers;
+      if(s.labels){s._lab=b64(s.labels);delete s.labels}
+      s._has={};for(const st of structs)s._has[st.id]=!!(s._lab&&st.labels.length&&s._lab.some(v=>st.labels.includes(v)))}
+    sc.pack=pk;sc.asp=sc.voxel_mm[1]/sc.voxel_mm[0]||1;sc.refN={};for(const st of structs)sc.refN[st.id]=sc.slices.filter(s=>s._has[st.id]).length;
+    SCANS[sc.tag]=sc;pk.scans.push(sc);geo[sc.tag]=sc.geometry}
+  packs.push(pk);lsSet(LSK.geo,geo);return pk}
+async function closePack(pk){const i=packs.indexOf(pk);if(i<0)return;packs.splice(i,1);for(const sc of pk.scans)delete SCANS[sc.tag];try{await idb.del(pk.name)}catch{}
+  if(!SCANS[S.tag]){S.tag=null;const f=packs[0]?.scans[0];if(f)openScan(f.tag);else clearView()}renderScans();toast("Closed "+pk.name+". Your drawings for it are kept.")}
+function clearView(){$("strip").textContent="";$("hud").textContent="";const c=$("cv");c.width=c.height=1;$("legend").textContent="";$("stGrp").textContent="";$("bgGrp").textContent=""}
+
+// ---------- drawings (mine)
+function getMask(t,st,z,create){const k=key(t,st,z);let m=masks[k];if(m)return m;const sc=SCANS[t],p=store[k];
+  if(p&&p.rle&&p.w===sc.w&&p.h===sc.h)m=unrle(p.rle,sc.w*sc.h);else if(create)m=new Uint8Array(sc.w*sc.h);if(m)masks[k]=m;return m}
+const statusOf=k=>store[k]?store[k].status:null;
+let pT=null;
+function persist(){clearTimeout(pT);pT=setTimeout(()=>{const ok=lsSet(LSK.mine(rater),store);setSave(ok?"Saved in this browser":"Browser storage is full. Download your masks now.",!ok)},250);updateDot()}
+function commit(t,st,z,status){const sc=SCANS[t],k=key(t,st,z),m=getMask(t,st,z,true);
+  store[k]={tag:t,structure:st,z,w:sc.w,h:sc.h,rle:rle(m),n_vox:count(m),status,saved_at:new Date().toISOString()};persist()}
+function updateDot(){let last="";for(const k in store)if(store[k].saved_at>last)last=store[k].saved_at;$("dlDot").hidden=!(last&&last>lsGet(LSK.dl(rater||"-"),""))}
+function setRater(v){v=(v||"").trim();if(!v||v===rater)return;if(rater)lsSet(LSK.mine(rater),store);
+  rater=v;lsSet(LSK.rater,v);store=lsGet(LSK.mine(v),{});for(const o of[masks,undo,redo])for(const k in o)delete o[k];
+  $("whoName").textContent=v;setSave(Object.keys(store).length?"Saved in this browser":"Nothing drawn yet");updateDot();fillCmp();renderScans();draw();renderDice()}
+function askRater(first){$("wTitle").textContent=first?"Welcome to ROI Draw":"Who's drawing?";$("wIntro").hidden=!first;$("wCancel").hidden=!rater;$("wGo").textContent=first?"Start drawing":"Switch";
+  $("wName").value=first?"":rater||"";$("welcome").showModal();$("wName").focus()}
+$("wForm").addEventListener("submit",e=>{e.preventDefault();const v=$("wName").value.trim();if(!v)return;const was=rater;setRater(v);$("welcome").close();if(was&&was!==v)toast("Now drawing as "+v+". "+(Object.keys(store).length?"Loaded "+v+"'s drawings.":"Starting fresh."))});
+$("welcome").addEventListener("cancel",e=>{if(!rater)e.preventDefault()});
+$("wCancel").onclick=()=>$("welcome").close();
+$("who").onclick=()=>askRater(false);
+
+// ---------- other raters (compare)
+function refMask(name,t,st,z){const p=refs[name]&&refs[name].drawings[key(t,st,z)],sc=SCANS[t];if(!p||!p.rle||p.w!==sc.w||p.h!==sc.h)return null;
+  const ck=name+"|"+key(t,st,z);let c=refCache[ck];if(!c||c.at!==p.saved_at)c=refCache[ck]={at:p.saved_at,m:unrle(p.rle,sc.w*sc.h)};return c.m}
+function fillCmp(){const sel=$("cmp"),names=Object.keys(refs).filter(n=>!rater||n.toLowerCase()!==rater.toLowerCase());sel.textContent="";
+  sel.append(new Option("Nobody (off)",""));for(const n of names)sel.append(new Option(n,n));if(!names.includes(S.cmp))S.cmp="";sel.value=S.cmp;$("cmpBox").hidden=!names.length;$("cmpDel").disabled=!S.cmp;syncCopyCmp()}
+function syncCopyCmp(){const b=$("copyCmp");b.hidden=!S.cmp;if(S.cmp){b.textContent="Copy "+S.cmp+"'s outline";b.title="Paint "+S.cmp+"'s drawing of this slice into yours, as a starting point"}}
+$("cmp").onchange=e=>{S.cmp=e.target.value;$("cmpDel").disabled=!S.cmp;syncCopyCmp();draw();renderDice()};
+$("cmpDel").onclick=()=>{if(!S.cmp)return;const n=S.cmp;delete refs[n];lsSet(LSK.refs,refs);S.cmp="";fillCmp();draw();renderDice();toast("Removed "+n+"'s masks from this browser.")};
+function diceFor(t,st,name){const sc=SCANS[t],R=refs[name];if(!sc||!R)return null;let I=0,A=0,B=0,n=0;
+  for(const s of sc.slices){const k=key(t,st,s.z),p=store[k],q=R.drawings[k];if(!p||!q||p.status==="cleared"||q.status==="cleared")continue;n++;
+    const m=getMask(t,st,s.z),r=refMask(name,t,st,s.z);if(!m&&!r)continue;for(let i=0;i<sc.w*sc.h;i++){const x=m?m[i]:0,y=r?r[i]:0;A+=x;B+=y;I+=x&y}}
+  return{n,d:A+B?2*I/(A+B):null,A,B}}
+function renderDice(){const el=$("dice"),sc=scan();if(!S.cmp||!sc){el.textContent="";return}const st=structOf(sc,S.st),r=diceFor(S.tag,S.st,S.cmp);
+  if(!r||!r.n){el.textContent="No slices of "+st.name.toLowerCase()+" that you and "+S.cmp+" have both done yet.";return}
+  el.innerHTML="";const b=document.createElement("b");b.textContent=r.d==null?"—":"Dice "+r.d.toFixed(2);
+  el.append(b,document.createTextNode(st.name+" on this scan, over "+r.n+" slice"+(r.n>1?"s":"")+" you've both done. Your area is "+(r.B?Math.round(100*r.A/r.B):"—")+"% of theirs."))}
+
+// ---------- files
+async function openFiles(files){for(const f of files){let txt,j;try{txt=await f.text();j=JSON.parse(txt)}catch{toast(f.name+" isn't a ROI Draw file.");continue}
+  try{if(j.format==="roi-draw-scans"){const pk=addPack(j,false);idb.put(pk.name,txt).catch(()=>toast("Opened, but this browser won't keep it for next time. Open it again after reloading."));renderScans();openScan(pk.scans[0].tag);toast("Opened "+pk.scans.length+" scan"+(pk.scans.length>1?"s":"")+" from "+f.name+".")}
+    else if(j.format==="roi-draw-masks")addMasks(j,f.name);else toast(f.name+" isn't a ROI Draw scans or masks file.")}
+  catch(e){toast("Couldn't open "+f.name+": "+e.message)}}}
+function addMasks(j,src){if(j.version!==2||!j.drawings)throw new Error("not a version 2 ROI Draw masks file");
+  const who=String(j.rater||src.replace(/\.json$/i,"")).trim();
+  if(j.scans){for(const t in j.scans)if(!geo[t])geo[t]=j.scans[t];lsSet(LSK.geo,geo)}
+  const tags=[...new Set(Object.values(j.drawings).map(p=>p.tag))],missing=tags.filter(t=>!SCANS[t]);
+  const tail=missing.length?" Open the scans file for "+missing.join(", ")+" to see them.":"";
+  if(rater&&who.toLowerCase()===rater.toLowerCase()){let n=0;for(const k in j.drawings){const p=j.drawings[k];if(!store[k]||p.saved_at>store[k].saved_at){store[k]=p;delete masks[k];n++}}
+    persist();toast((n?"Restored "+n+" of your drawings from "+src+".":src+" has nothing newer than what's here.")+tail)}
+  else{refs[who]={drawings:j.drawings,src,loaded_at:new Date().toISOString()};if(!lsSet(LSK.refs,refs))toast("Loaded, but this browser won't keep it for next time.");S.cmp=who;fillCmp();toast("Loaded "+who+"'s masks: their outline shows in yellow."+tail)}
+  renderScans();draw();renderDice()}
+$("openBtn").onclick=()=>$("fileIn").click();
+$("fileIn").onchange=e=>{openFiles([...e.target.files]);e.target.value=""};
+let dragN=0;const hasFiles=e=>[...(e.dataTransfer?.types||[])].includes("Files");
+addEventListener("dragenter",e=>{if(hasFiles(e)){dragN++;$("drop").hidden=false}});
+addEventListener("dragleave",e=>{if(hasFiles(e)&&--dragN<=0){dragN=0;$("drop").hidden=true}});
+addEventListener("dragover",e=>{if(hasFiles(e))e.preventDefault()});
+addEventListener("drop",e=>{if(!hasFiles(e))return;e.preventDefault();dragN=0;$("drop").hidden=true;openFiles([...e.dataTransfer.files])});
+$("dl").onclick=()=>{if(!rater){askRater(true);return}const ks=Object.keys(store).filter(k=>store[k].status!=="cleared");
+  if(!ks.length){toast("Nothing drawn yet, so there's nothing to download.");return}
+  const drawings={},scans={},structs=[];for(const k of ks){drawings[k]=store[k];const t=store[k].tag;if(geo[t])scans[t]=geo[t]}
+  for(const pk of packs)for(const s of pk.structs)if(!structs.some(x=>x.id===s.id))structs.push({id:s.id,name:s.name,color:s.color,labels:s.labels});
+  const out={format:"roi-draw-masks",version:2,rater,app:"ROI Draw",exported_at:new Date().toISOString(),structures:structs,scans,drawings};
+  const safe=rater.replace(/[^A-Za-z0-9]+/g,"_").replace(/^_|_$/g,"")||"rater",a=document.createElement("a");
+  a.href=URL.createObjectURL(new Blob([JSON.stringify(out)],{type:"application/json"}));a.download="masks_"+safe+"_"+new Date().toISOString().slice(0,10)+".json";
+  document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),4000);
+  lsSet(LSK.dl(rater),new Date().toISOString());updateDot();toast("Downloaded "+ks.length+" slice drawings. Send this file back to whoever asked.")};
+$("helpBtn").onclick=()=>$("help").showModal();$("helpClose").onclick=()=>$("help").close();
+
+// ---------- scan list and view setup
+function progress(sc,st){let drawn=0,none=0;const pre=sc.tag+"__"+st+"__";for(const k in store){if(!k.startsWith(pre))continue;const v=store[k].status;if(v==="drawn")drawn++;else if(v==="none")none++}return{drawn,none}}
+function renderScans(){const el=$("scans");el.textContent="";
+  if(!packs.length){const p=document.createElement("p");p.className="empty";p.innerHTML="No scans open. Use <b>Open file…</b> to open the scans file you were sent.";el.append(p);return}
+  for(const pk of packs){const h=document.createElement("div");h.className="pk";const t=document.createElement("span");t.textContent=pk.builtin&&pk.name==="Demo"?"Demo (synthetic data)":pk.name;h.append(t);
+    if(!pk.builtin){const x=document.createElement("button");x.className="x";x.textContent="×";x.title="Close this scans file (your drawings are kept)";x.setAttribute("aria-label","Close "+pk.name);x.onclick=()=>closePack(pk);h.append(x)}
+    el.append(h);
+    for(const sc of pk.scans){const st=structOf(sc,S.st)||pk.structs[0],{drawn,none}=progress(sc,st.id),tgt=sc.refN[st.id];
+      const b=document.createElement("button");b.className="scan";b.setAttribute("aria-current",sc.tag===S.tag);b.style.setProperty("--sc",st.color);
+      const t1=document.createElement("b");t1.textContent=sc.label||sc.tag;const t2=document.createElement("small");
+      t2.textContent=st.name+": "+drawn+" drawn"+(none?", "+none+" absent":"")+" of "+sc.slices.length+" slices";
+      const bar=document.createElement("div");bar.className="bar";const fill=document.createElement("i");fill.style.width=Math.min(100,100*(drawn+none)/sc.slices.length)+"%";bar.append(fill);
+      b.append(t1,t2,bar);if(tgt){const t3=document.createElement("small");t3.textContent="Reference shows it on "+tgt+" slice"+(tgt>1?"s":"");b.insertBefore(t3,bar)}
+      b.onclick=()=>openScan(sc.tag);el.append(b)}}}
+function press(sel,attr,val){document.querySelectorAll(sel+" ["+attr+"]").forEach(b=>b.setAttribute("aria-pressed",b.getAttribute(attr)===String(val)))}
+function buildStructs(){const sc=scan(),g=$("stGrp");g.textContent="";for(const st of sc.pack.structs){const b=document.createElement("button");b.dataset.st=st.id;
+  const sw=document.createElement("span");sw.className="sw";sw.style.background=st.color;b.append(sw,document.createTextNode(st.name));b.onclick=()=>setSt(st.id);g.append(b)}press("#stGrp","data-st",S.st)}
+function buildLayers(){const sc=scan(),g=$("bgGrp");g.textContent="";if(!sc.layers.some(l=>l.id===S.bg))S.bg=sc.layers[0].id;
+  sc.layers.forEach((L,i)=>{const b=document.createElement("button");b.dataset.bg=L.id;b.textContent=L.name;b.title="Key "+(i+1);b.onclick=()=>setBg(L.id);g.append(b)});press("#bgGrp","data-bg",S.bg)}
+function openScan(tag){const sc=SCANS[tag];if(!sc)return;const changed=S.tag!==tag;S.tag=tag;
+  if(!structOf(sc,S.st))S.st=sc.pack.structs[0].id;buildStructs();buildLayers();
+  if(changed){const f=sc.slices.findIndex(s=>s._has[S.st]);S.si=f>=0?f:0}if(S.si>=sc.slices.length)S.si=0;
+  $("oT").textContent=sc.orient.top;$("oL").textContent=sc.orient.left;$("oR").textContent=sc.orient.right;
+  $("ref").disabled=!sc.slices.some(s=>s._lab);$("copyRef").disabled=$("ref").disabled;
+  renderLegend();renderScans();buildStrip();draw();renderDice()}
+function renderLegend(){const sc=scan(),el=$("legend");el.innerHTML='<span><em style="border-color:#e9e9e9"></em>reference has this structure</span><span><em style="background:var(--sc);border-color:var(--sc)"></em>drawn</span><span><em style="background:#8c949c"></em>marked absent</span><span><em style="border:2px dashed var(--cmp);border-radius:2px"></em>compared rater</span>';
+  const o=document.createElement("span");o.textContent="Slices run "+sc.orient.order+"."+(sc.orient.left==="R"?" Image right is the subject's left (radiological).":"");el.append(o);el.style.setProperty("--sc",structOf(sc,S.st).color)}
+
+// ---------- rendering
+const bgc=document.createElement("canvas");
+function layerOf(sc){return sc.layers.find(l=>l.id===S.bg)||sc.layers[0]}
+function draw(){const sc=scan();if(!sc)return;const s=sc.slices[S.si],cv=$("cv"),box=$("box"),W=sc.w,H=sc.h,asp=sc.asp,st=structOf(sc,S.st);
+  const avail=Math.max(200,box.clientWidth-72),maxH=Math.max(260,window.innerHeight-360);
+  scale=Math.max(2,Math.min(avail/W,maxH/(H*asp)));if(asp===1)scale=Math.floor(scale);
+  const dpr=window.devicePixelRatio||1;cv.width=Math.round(W*scale*dpr);cv.height=Math.round(H*scale*asp*dpr);cv.style.width=W*scale+"px";cv.style.height=H*scale*asp+"px";
+  bgc.width=W;bgc.height=H;const bx=bgc.getContext("2d"),im=bx.createImageData(W,H),px=im.data,L=layerOf(sc),a=s._l[L.id],g=S.gain;
+  for(let i=0;i<W*H;i++){const p=4*i;if(L.rgb){px[p]=a[3*i]*g;px[p+1]=a[3*i+1]*g;px[p+2]=a[3*i+2]*g}else px[p]=px[p+1]=px[p+2]=a[i]*g;px[p+3]=255}
+  for(const o of sc.pack.structs.filter(x=>x.id!==S.st).concat(st)){if(o.id!==S.st&&!S.oth)continue;const m=getMask(S.tag,o.id,s.z);if(!m)continue;const[r,gg,b]=o.rgb,al=o.id===S.st?.5:.28;
+    for(let i=0;i<m.length;i++)if(m[i]){const p=4*i;px[p]+=(r-px[p])*al;px[p+1]+=(gg-px[p+1])*al;px[p+2]+=(b-px[p+2])*al}}
+  bx.putImageData(im,0,0);
+  const x=cv.getContext("2d");x.setTransform(1,0,0,1,0,0);x.imageSmoothingEnabled=false;x.drawImage(bgc,0,0,cv.width,cv.height);
+  const kx=scale*dpr,ky=scale*asp*dpr;x.setTransform(kx,0,0,ky,0,0);const lw=f=>f/kx;
+  const m=getMask(S.tag,S.st,s.z);if(m){x.strokeStyle="rgb("+st.rgb+")";x.lineWidth=lw(1.6);edges(x,W,H,i=>m[i])}
+  if(S.ref&&s._lab&&st.labels.length){x.setLineDash([lw(3),lw(3)]);x.strokeStyle="rgba(255,255,255,.9)";x.lineWidth=lw(1.2);edges(x,W,H,i=>st.labels.includes(s._lab[i]));x.setLineDash([])}
+  let sd="";if(S.cmp){const r=refMask(S.cmp,S.tag,S.st,s.z);if(r){x.setLineDash([lw(4),lw(2.5)]);x.strokeStyle="#ffd60a";x.lineWidth=lw(1.8);edges(x,W,H,i=>r[i]);x.setLineDash([]);
+    if(m){let I=0,A=0,B=0;for(let i=0;i<m.length;i++){A+=m[i];B+=r[i];I+=m[i]&r[i]}if(A+B)sd=" · slice Dice vs "+S.cmp+" "+(2*I/(A+B)).toFixed(2)}}}
+  const n=m?count(m):0;
+  $("hud").textContent=(sc.label||sc.tag)+" · slice "+s.z+" ("+(S.si+1)+"/"+sc.slices.length+") · "+st.name+": "+n+" px = "+(n*sc.voxel_mm[0]*sc.voxel_mm[1]).toFixed(2)+" mm²"+(statusOf(key(S.tag,S.st,s.z))==="none"?" · marked absent":"")+sd;
+  updateThumb(S.si)}
+function edges(x,w,h,f){x.beginPath();
+  for(let r=0;r<h;r++)for(let c=0;c<w;c++){const i=r*w+c;if(!f(i))continue;
+    if(c===0||!f(i-1)){x.moveTo(c,r);x.lineTo(c,r+1)}if(c===w-1||!f(i+1)){x.moveTo(c+1,r);x.lineTo(c+1,r+1)}
+    if(r===0||!f(i-w)){x.moveTo(c,r);x.lineTo(c+1,r)}if(r===h-1||!f(i+w)){x.moveTo(c,r+1);x.lineTo(c+1,r+1)}}x.stroke()}
+function buildStrip(){const sc=scan(),el=$("strip");el.textContent="";el.style.setProperty("--sc",structOf(sc,S.st).color);
+  sc.slices.forEach((s,i)=>{const b=document.createElement("button");b.className="th";b.setAttribute("aria-label","Slice "+s.z);const c=document.createElement("canvas");c.width=sc.w;c.height=sc.h;
+    const ts=64/(sc.h*sc.asp);c.style.width=Math.round(sc.w*ts)+"px";c.style.height="64px";const sp=document.createElement("span");sp.textContent=s.z;const em=document.createElement("em");
+    b.append(c,sp,em);b.onclick=()=>{S.si=i;draw();markStrip()};el.append(b)});
+  sc.slices.forEach((_,i)=>updateThumb(i));markStrip()}
+function updateThumb(i){const sc=scan(),b=$("strip").children[i];if(!b)return;const s=sc.slices[i],c=b.firstChild,x=c.getContext("2d"),im=x.createImageData(sc.w,sc.h),L=layerOf(sc),a=s._l[L.id],st=structOf(sc,S.st);
+  for(let j=0;j<sc.w*sc.h;j++){const v=L.rgb?(a[3*j]+a[3*j+1]+a[3*j+2])/2:a[j]*1.2;im.data[4*j]=im.data[4*j+1]=im.data[4*j+2]=Math.min(255,v);im.data[4*j+3]=255}
+  const m=getMask(S.tag,S.st,s.z);if(m){const[r,g,bl]=st.rgb;for(let j=0;j<m.length;j++)if(m[j]){im.data[4*j]=r;im.data[4*j+1]=g;im.data[4*j+2]=bl}}
+  x.putImageData(im,0,0);const k=key(S.tag,S.st,s.z),em=b.lastChild;em.className=statusOf(k)==="none"?"none":(m&&count(m))?"drawn":s._has[S.st]?"ref":""}
+function markStrip(){[...$("strip").children].forEach((b,i)=>{b.setAttribute("aria-current",i===S.si);if(i===S.si){const el=$("strip"),L=b.offsetLeft,R=L+b.offsetWidth;if(L<el.scrollLeft||R>el.scrollLeft+el.clientWidth)el.scrollLeft=L-el.clientWidth/2+b.offsetWidth/2}})}
+
+// ---------- editing
+function snap(){const sc=scan(),s=sc.slices[S.si],k=key(S.tag,S.st,s.z);(undo[k]||(undo[k]=[])).push(getMask(S.tag,S.st,s.z,true).slice());if(undo[k].length>60)undo[k].shift();redo[k]=[]}
+function stamp(m,sc,cx,cy,v){const r=S.sz-1;for(let dy=-r;dy<=r;dy++)for(let dx=-r;dx<=r;dx++){if(r>1&&dx*dx+dy*dy>r*r+1)continue;const x=cx+dx,y=cy+dy;if(x>=0&&y>=0&&x<sc.w&&y<sc.h)m[y*sc.w+x]=v}}
+function fill(m,sc,cx,cy){const w=sc.w,h=sc.h,st=cy*w+cx;if(m[st])return true;const seen=new Uint8Array(w*h),q=[st];seen[st]=1;
+  while(q.length){const i=q.pop(),x=i%w,y=(i/w)|0;if(x===0||y===0||x===w-1||y===h-1)return false;for(const j of[i-1,i+1,i-w,i+w])if(!seen[j]&&!m[j]){seen[j]=1;q.push(j)}}
+  for(let i=0;i<seen.length;i++)if(seen[i])m[i]=1;return true}
+let drag=null;
+function cell(e){const r=$("cv").getBoundingClientRect(),sc=scan();return[Math.min(sc.w-1,Math.max(0,Math.floor((e.clientX-r.left)/r.width*sc.w))),Math.min(sc.h-1,Math.max(0,Math.floor((e.clientY-r.top)/r.height*sc.h)))]}
+$("cv").addEventListener("contextmenu",e=>e.preventDefault());
+$("cv").addEventListener("pointerdown",e=>{const sc=scan();if(!sc)return;e.preventDefault();if(!rater){askRater(true);return}const s=sc.slices[S.si],[x,y]=cell(e),m=getMask(S.tag,S.st,s.z,true);snap();
+  if(S.tool==="fill"&&e.button!==2){$("note").textContent=fill(m,sc,x,y)?"":"That area isn't closed off, so it wasn't filled. Close the outline first.";changed();return}
+  const v=(S.tool==="erase"||e.button===2)?0:1;drag={v,x,y};stamp(m,sc,x,y,v);$("cv").setPointerCapture(e.pointerId);draw()});
+$("cv").addEventListener("pointermove",e=>{if(!drag)return;const sc=scan(),s=sc.slices[S.si],[x,y]=cell(e),m=getMask(S.tag,S.st,s.z,true),n=Math.max(Math.abs(x-drag.x),Math.abs(y-drag.y));
+  for(let t=1;t<=n;t++)stamp(m,sc,Math.round(drag.x+(x-drag.x)*t/n),Math.round(drag.y+(y-drag.y)*t/n),drag.v);drag.x=x;drag.y=y;draw()});
+const endDrag=()=>{if(drag){drag=null;changed()}};
+$("cv").addEventListener("pointerup",endDrag);$("cv").addEventListener("pointercancel",endDrag);
+function changed(status){const sc=scan(),s=sc.slices[S.si],m=getMask(S.tag,S.st,s.z,true);commit(S.tag,S.st,s.z,status||(count(m)?"drawn":"cleared"));draw();renderScans();renderDice()}
+function doUndo(back){const sc=scan();if(!sc||!rater)return;const s=sc.slices[S.si],k=key(S.tag,S.st,s.z),from=back?undo[k]:redo[k],to=back?(redo[k]||(redo[k]=[])):(undo[k]||(undo[k]=[]));
+  if(!from||!from.length)return;to.push(getMask(S.tag,S.st,s.z,true).slice());masks[k]=from.pop();changed()}
+
+// ---------- controls
+function setSt(v){S.st=v;press("#stGrp","data-st",v);const sc=scan();if(sc){renderLegend();renderScans();buildStrip();draw();renderDice()}}
+const setTool=v=>{S.tool=v;press(".tools","data-tool",v)},setSz=v=>{S.sz=v;press(".tools","data-sz",v)},setBg=v=>{S.bg=v;press("#bgGrp","data-bg",v);draw();const sc=scan();if(sc)sc.slices.forEach((_,i)=>updateThumb(i))};
+document.querySelectorAll("[data-tool]").forEach(b=>b.onclick=()=>setTool(b.dataset.tool));
+document.querySelectorAll("[data-sz]").forEach(b=>b.onclick=()=>setSz(+b.dataset.sz));
+$("gain").oninput=e=>{S.gain=+e.target.value;draw()};$("ref").onchange=e=>{S.ref=e.target.checked;draw()};$("oth").onchange=e=>{S.oth=e.target.checked;draw()};
+$("undo").onclick=()=>doUndo(true);$("redo").onclick=()=>doUndo(false);
+$("copyRef").onclick=()=>{const sc=scan();if(!sc||!rater){if(!rater)askRater(true);return}const s=sc.slices[S.si],st=structOf(sc,S.st);if(!s._lab||!st.labels.length)return;snap();const m=getMask(S.tag,S.st,s.z,true);for(let i=0;i<m.length;i++)if(st.labels.includes(s._lab[i]))m[i]=1;changed()};
+$("copyCmp").onclick=()=>{const sc=scan();if(!sc||!S.cmp)return;if(!rater){askRater(true);return}const s=sc.slices[S.si],r=refMask(S.cmp,S.tag,S.st,s.z);if(!r){toast(S.cmp+" has no drawing of this structure on this slice.");return}snap();const m=getMask(S.tag,S.st,s.z,true);for(let i=0;i<m.length;i++)if(r[i])m[i]=1;changed()};
+$("clear").onclick=()=>{const sc=scan();if(!sc||!rater)return;snap();getMask(S.tag,S.st,sc.slices[S.si].z,true).fill(0);changed()};
+$("none").onclick=()=>{const sc=scan();if(!sc)return;if(!rater){askRater(true);return}snap();getMask(S.tag,S.st,sc.slices[S.si].z,true).fill(0);changed("none")};
+function step(n){const sc=scan();if(!sc)return;S.si=Math.max(0,Math.min(sc.slices.length-1,S.si+n));draw();markStrip()}
+document.addEventListener("keydown",e=>{if(document.querySelector("dialog[open]"))return;const tg=e.target;if((tg.tagName==="INPUT"&&tg.type==="text")||tg.tagName==="SELECT")return;const k=e.key.toLowerCase();
+  if((e.ctrlKey||e.metaKey)&&k==="z"){e.preventDefault();doUndo(!e.shiftKey);return}if((e.ctrlKey||e.metaKey)&&k==="y"){e.preventDefault();doUndo(false);return}if(e.ctrlKey||e.metaKey||e.altKey)return;
+  if(k==="arrowleft"||k==="arrowup"){e.preventDefault();step(-1)}else if(k==="arrowright"||k==="arrowdown"){e.preventDefault();step(1)}
+  else if(k==="b")setTool("paint");else if(k==="e")setTool("erase");else if(k==="f")setTool("fill");else if(k==="[")setSz(Math.max(1,S.sz-1));else if(k==="]")setSz(Math.min(3,S.sz+1));
+  else if(k==="r"&&!$("ref").disabled){$("ref").checked=!$("ref").checked;S.ref=$("ref").checked;draw()}else if(k==="n")$("none").click();
+  else if(/^[1-9]$/.test(k)){const sc=scan(),L=sc&&sc.layers[+k-1];if(L)setBg(L.id)}});
+new ResizeObserver(()=>draw()).observe($("box"));
+setTool("paint");setSz(1);
+
+// ---------- start
+async function loadJSON(url){const r=await fetch(url);if(!r.ok)throw new Error(url+" ("+r.status+")");return r.json()}
+(async()=>{const q=new URLSearchParams(location.search);
+  const name=q.get("rater")||lsGet(LSK.rater,null);if(name)setRater(name);else{$("whoName").textContent="—";setSave("")}
+  let any=false;
+  for(const u of(q.get("scans")||"").split(",").filter(Boolean)){try{addPack(await loadJSON(u),false);any=true}catch(e){toast("Couldn't load scans from "+u+": "+e.message)}}
+  if(!any){try{for(const t of await idb.all()){try{addPack(JSON.parse(t),false);any=true}catch{}}}catch{}}
+  let defMasks=[];
+  if(!any){let def={scans:[DEMO_URL],masks:[]};try{def=await loadJSON(DEFAULTS_URL)}catch{}
+    for(const u of def.scans||[]){try{addPack(await loadJSON(u),true)}catch(e){toast("Couldn't load "+u+": "+e.message)}}defMasks=def.masks||[]}
+  for(const u of defMasks){try{addMasks(await loadJSON(u),u)}catch(e){}}
+  for(const u of(q.get("masks")||"").split(",").filter(Boolean)){try{addMasks(await loadJSON(u===("sample")?DEMO_MASKS:u),u)}catch(e){toast("Couldn't load masks from "+u+": "+e.message)}}
+  fillCmp();renderScans();const f=SCANS[q.get("scan")]||packs[0]?.scans[0];
+  if(f){if(q.get("structure")&&structOf(f,q.get("structure")))S.st=q.get("structure");openScan(f.tag);const z=q.get("slice");if(z!=null){const i=f.slices.findIndex(s=>String(s.z)===z);if(i>=0){S.si=i;draw();markStrip()}}}
+  if(!rater)askRater(true)})();
+}
+</script>
+</body></html>

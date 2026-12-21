@@ -1,0 +1,9 @@
+demo_build/
+__pycache__/
+*.pyc
+.venv/
+*.nii
+*.nii.gz
+masks_*.json
+!data/masks_*.json
+.DS_Store
