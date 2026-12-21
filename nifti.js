@@ -196,13 +196,19 @@ function buildScan(tag, items, opts = {}) {
     if (lab) { const u = new Uint8Array(W * H); for (let p = 0; p < W * H; p++) u[p] = Math.trunc(lab[coords[p]]); out.labels = b64(u); }
     return out;
   });
+  let fp = 0x811c9dc5; for (const s of slices) { const t = s.layers[meta[0].id]; for (let i = 0; i < t.length; i++) { fp ^= t.charCodeAt(i); fp = Math.imul(fp, 16777619); } }
   const zooms = [g0.pixdim[1], g0.pixdim[2], g0.pixdim[3]], cz = [];
   for (let i = 0; i < 3; i++) cz[ornt[i][0]] = zooms[i];
   const voxel_mm = [cz[ca], cz[cb], cz[ax]];
   const geometry = { plane, axis: ax, crop: [r0, r1, c0, c1], w: W, h: H, canonical_shape: cshape, voxel_mm,
-    affine: aff.map(r => r.map(v => Math.round(v * 1e8) / 1e8)), shape: shape.slice(), ornt };
+    affine: aff.map(r => r.map(v => Math.round(v * 1e8) / 1e8)), shape: shape.slice(), ornt, fingerprint: (fp >>> 0).toString(16) };
   return { tag, label: opts.label || tag, w: W, h: H, voxel_mm, plane, orient: { top: P.top, left: P.left, right: P.right, order: P.order },
     layers: meta.map(m => ({ id: m.id, name: m.name, rgb: m.rgb })), has_labels: !!lab, geometry, slices };
+}
+function sameScan(a, b) {
+  if (!a || !b || JSON.stringify([a.shape, a.crop, a.axis]) !== JSON.stringify([b.shape, b.crop, b.axis])) return false;
+  if (!a.affine || a.affine.flat().some((v, i) => Math.abs(v - b.affine.flat()[i]) > 1e-4)) return false;
+  return !a.fingerprint || !b.fingerprint || a.fingerprint === b.fingerprint;
 }
 function countOnes(a) { let n = 0; for (let i = 0; i < a.length; i++) n += a[i]; return n; }
 
@@ -239,15 +245,17 @@ async function filesToPack(files, opts = {}) {
     g.sort((a, b) => a.name.localeCompare(b.name));
     const pre = commonPrefix(g.map(x => x.name)).replace(/[_\-. ]+$/, "");
     let tag = pre.length >= 2 ? pre : g.find(x => x.role === "layer" || x.role === "rgb")?.name || g[0].name;
-    let t = tag, k = 2; while (used.has(t)) t = tag + "_" + k++; tag = t; used.add(tag);
     for (const role of ["labels", "mask"]) { const xs = g.filter(x => x.role === role); if (xs.length > 1) { notes.push(tag + ": more than one " + role + " file; using " + xs[0].name + ", showing the others as images."); xs.slice(1).forEach(x => x.role = "layer"); } }
     for (const x of g) { if (x.role === "layer" || x.role === "rgb") { const nm = x.name.length > pre.length && pre.length >= 2 ? x.name.slice(pre.length).replace(/^[_\-. ]+/, "") : x.name; x.name = nm || x.name; } }
     try {
-      const sc = buildScan(tag, g, opts);
+      const sc = buildScan(tag, g, opts), known = opts.known || {};
+      let t = tag, k = 2; while (used.has(t) || (known[t] && !sameScan(known[t], sc.geometry))) t = tag + "_" + k++;
+      if (t !== tag) notes.push("A different scan called " + tag + " was opened before, so this one is called " + t + ".");
+      used.add(t); sc.tag = t; if (sc.label === tag) sc.label = t; tag = t;
       const lab = g.find(x => x.role === "labels"), msk = g.find(x => x.role === "mask");
       notes.push(tag + ": " + sc.layers.map(l => l.name).join(", ") + (lab ? "; outline from " + lab.name : "") + (msk ? "; brain mask " + msk.name : "") + ".");
       scans.push(sc);
-    } catch (e) { notes.push(e.message); }
+    } catch (e) { notes.push(e.message.startsWith(tag) ? e.message : tag + ": " + e.message); }
   }
   if (!scans.length) return { pack: null, notes };
   const pack = { format: "roi-draw-scans", version: 2, name: opts.name || scans.map(s => s.tag).join(", "),
@@ -255,7 +263,7 @@ async function filesToPack(files, opts = {}) {
   return { pack, notes };
 }
 
-const api = { isNifti, gunzip, parseHeader, ioOrientation, readData, percentile, buildScan, filesToPack, roleFor, PLANES, DEFAULT_STRUCTURES };
+const api = { sameScan, isNifti, gunzip, parseHeader, ioOrientation, readData, percentile, buildScan, filesToPack, roleFor, PLANES, DEFAULT_STRUCTURES };
 root.RoiNifti = api;
 if (typeof module !== "undefined" && module.exports) module.exports = api;
 })(typeof window !== "undefined" ? window : globalThis);

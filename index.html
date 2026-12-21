@@ -257,7 +257,7 @@ async function openFiles(files){const msgs=[],items=[],niis=[];
   const keep=(pk,txt,src)=>idb.put(pk.name,txt).catch(()=>msgs.push("This browser won't keep "+src+" for next time; open it again after reloading."));
   for(const{f,txt,j}of items){if(j.format!=="roi-draw-scans")continue;try{const pk=addPack(j,false);opened=opened||pk;keep(pk,txt,f.name);msgs.push("Opened "+pk.scans.length+" scan"+(pk.scans.length>1?"s":"")+" from "+f.name+".")}catch(e){msgs.push("Couldn't open "+f.name+": "+e.message)}}
   if(niis.length){setSave("Reading "+niis.length+" NIfTI file"+(niis.length>1?"s":"")+"…");
-    try{const{pack,notes}=await RoiNifti.filesToPack(await Promise.all(niis.map(async f=>({name:f.name,bytes:new Uint8Array(await f.arrayBuffer())}))));
+    try{const{pack,notes}=await RoiNifti.filesToPack(await Promise.all(niis.map(async f=>({name:f.name,bytes:new Uint8Array(await f.arrayBuffer())}))),{known:geo});
       if(pack){const txt=JSON.stringify(pack),pk=addPack(pack,false);opened=opened||pk;keep(pk,txt,"these images");msgs.push("Opened "+pk.scans.length+" scan"+(pk.scans.length>1?"s":"")+" from NIfTI.")}msgs.push(...notes)}
     catch(e){msgs.push("Couldn't read the NIfTI files: "+e.message)}
     setSave(rater?(Object.keys(store).length?"Saved in this browser":"Nothing drawn yet"):"")}
