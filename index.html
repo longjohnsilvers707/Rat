@@ -90,11 +90,11 @@ dialog table{border-collapse:collapse;font-size:14px;width:100%}dialog td{paddin
   <button class="chip" id="who" title="Change who is drawing">Drawing as <b id="whoName">…</b></button>
   <span id="save" role="status">Loading…</span>
   <div class="acts">
-    <button class="btn" id="openBtn" title="Open a scans file or someone's masks file (or drop it on the page)">Open file…</button>
+    <button class="btn" id="openBtn" title="Open NIfTI images (.nii, .nii.gz), a scans file or a masks file. You can also drop files on the page.">Open file…</button>
     <button class="btn pri" id="dl">Download my masks<span class="dot" id="dlDot" hidden title="Changes since your last download"></span></button>
     <button class="btn" id="helpBtn" aria-label="Help">?</button>
   </div>
-  <input type="file" id="fileIn" accept=".json,application/json" multiple hidden>
+  <input type="file" id="fileIn" accept=".json,.nii,.gz,application/json" multiple hidden>
 </header>
 <div class="wrap">
 <aside>
@@ -134,7 +134,7 @@ dialog table{border-collapse:collapse;font-size:14px;width:100%}dialog td{paddin
     <h2 id="wTitle">Welcome to ROI Draw</h2>
     <div id="wIntro">
       <p>Hand-draw regions of interest on MRI slices, then send your masks back as one small file.</p>
-      <ol><li><b>Open the scans file</b> you were sent, or try the built-in demo scan.</li>
+      <ol><li><b>Open the scans</b>: NIfTI images (.nii / .nii.gz) or a scans file you were sent. Or try the built-in demo.</li>
         <li><b>Paint</b> each structure on every slice where it appears. Mark the slices where it's absent.</li>
         <li><b>Download my masks</b> and send the file back. That's it.</li></ol>
       <p class="mute">Everything stays in this browser. Nothing is uploaded anywhere.</p>
@@ -148,7 +148,8 @@ dialog table{border-collapse:collapse;font-size:14px;width:100%}dialog td{paddin
 
 <dialog id="help">
   <h2>How ROI Draw works</h2>
-  <ol><li><b>Open file…</b> takes a <i>scans file</i> (made with <code>tools/export_scans.py</code>) or a <i>masks file</i> someone downloaded from here. You can also drop files on the page.</li>
+  <ol><li><b>Open file…</b> takes NIfTI images, a <i>scans file</i> (made with <code>tools/export_scans.py</code>) or a <i>masks file</i> someone downloaded from here. You can also drop files on the page. Select several at once if you like.</li>
+    <li><b>NIfTI images</b> opened together become one scan when they share a voxel grid; each is an image layer you can switch between. A file named like <code>*labels*</code>, <code>*seg*</code> or <code>*atlas*</code> becomes the reference outline, and <code>*mask*</code> the brain mask. A 3-volume file named like <code>*colorFA*</code> or <code>*rgb*</code> shows in colour.</li>
     <li>Pick a structure and paint it slice by slice. If a structure isn't on a slice, press <b>Not on this slice</b> so it counts as done.</li>
     <li><b>Download my masks</b> saves one <code>.json</code> file with everything you drew. Send it back by email or chat.</li>
     <li>Open someone else's masks file to see their outline in <span style="color:var(--cmp)">yellow</span> and your Dice agreement with them.</li>
@@ -161,9 +162,10 @@ dialog table{border-collapse:collapse;font-size:14px;width:100%}dialog td{paddin
   <p class="mute">Your drawings are kept in this browser's storage until you clear site data. Download them to keep a copy.</p>
   <div class="row"><button class="btn pri" id="helpClose">Got it</button></div>
 </dialog>
-<div id="drop" hidden>Drop a scans or masks file</div>
+<div id="drop" hidden>Drop NIfTI images, a scans file or a masks file</div>
 <div id="toast" role="status" aria-live="polite"></div>
 
+<script src="nifti.js"></script>
 <script>
 {
 "use strict";
@@ -186,7 +188,7 @@ const S={tag:null,si:0,st:null,tool:"paint",sz:1,bg:null,gain:1.2,ref:true,oth:t
 const packs=[],SCANS={},masks={},refCache={},undo={},redo={};
 let rater=null,store={},geo=lsGet(LSK.geo,{}),refs=lsGet(LSK.refs,{}),scale=8,toastT=null;
 
-function toast(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove("on"),5200)}
+function toast(t){const e=$("toast");e.textContent=t;e.classList.add("on");clearTimeout(toastT);toastT=setTimeout(()=>e.classList.remove("on"),Math.min(15000,Math.max(5200,t.length*55)))}
 function setSave(t,bad){const e=$("save");e.textContent=t;e.classList.toggle("bad",!!bad)}
 const scan=()=>SCANS[S.tag];
 const structOf=(sc,id)=>sc&&sc.pack.structs.find(s=>s.id===id);
@@ -248,13 +250,18 @@ function renderDice(){const el=$("dice"),sc=scan();if(!S.cmp||!sc){el.textConten
   el.append(b,document.createTextNode(st.name+" on this scan, over "+r.n+" slice"+(r.n>1?"s":"")+" you've both done. Your area is "+(r.B?Math.round(100*r.A/r.B):"—")+"% of theirs."))}
 
 // ---------- files
-async function openFiles(files){const msgs=[],items=[];
-  for(const f of files){try{const txt=await f.text();items.push({f,txt,j:JSON.parse(txt)})}catch{msgs.push(f.name+" isn't a ROI Draw file.")}}
+async function openFiles(files){const msgs=[],items=[],niis=[];
+  for(const f of files){if(window.RoiNifti&&RoiNifti.isNifti(f.name)){niis.push(f);continue}try{const txt=await f.text();items.push({f,txt,j:JSON.parse(txt)})}catch{msgs.push(f.name+" isn't a ROI Draw or NIfTI file.")}}
   // scans first, so masks opened in the same batch find their scans
   items.sort((a,b)=>(b.j.format==="roi-draw-scans")-(a.j.format==="roi-draw-scans"));let opened=null;
-  for(const{f,txt,j}of items){try{if(j.format==="roi-draw-scans"){const pk=addPack(j,false);opened=opened||pk;idb.put(pk.name,txt).catch(()=>msgs.push("This browser won't keep "+f.name+" for next time; open it again after reloading."));msgs.push("Opened "+pk.scans.length+" scan"+(pk.scans.length>1?"s":"")+" from "+f.name+".")}
-      else if(j.format==="roi-draw-masks")msgs.push(addMasks(j,f.name,true));else msgs.push(f.name+" isn't a ROI Draw scans or masks file.")}
-    catch(e){msgs.push("Couldn't open "+f.name+": "+e.message)}}
+  const keep=(pk,txt,src)=>idb.put(pk.name,txt).catch(()=>msgs.push("This browser won't keep "+src+" for next time; open it again after reloading."));
+  for(const{f,txt,j}of items){if(j.format!=="roi-draw-scans")continue;try{const pk=addPack(j,false);opened=opened||pk;keep(pk,txt,f.name);msgs.push("Opened "+pk.scans.length+" scan"+(pk.scans.length>1?"s":"")+" from "+f.name+".")}catch(e){msgs.push("Couldn't open "+f.name+": "+e.message)}}
+  if(niis.length){setSave("Reading "+niis.length+" NIfTI file"+(niis.length>1?"s":"")+"…");
+    try{const{pack,notes}=await RoiNifti.filesToPack(await Promise.all(niis.map(async f=>({name:f.name,bytes:new Uint8Array(await f.arrayBuffer())}))));
+      if(pack){const txt=JSON.stringify(pack),pk=addPack(pack,false);opened=opened||pk;keep(pk,txt,"these images");msgs.push("Opened "+pk.scans.length+" scan"+(pk.scans.length>1?"s":"")+" from NIfTI.")}msgs.push(...notes)}
+    catch(e){msgs.push("Couldn't read the NIfTI files: "+e.message)}
+    setSave(rater?(Object.keys(store).length?"Saved in this browser":"Nothing drawn yet"):"")}
+  for(const{f,j}of items){if(j.format==="roi-draw-scans")continue;try{if(j.format==="roi-draw-masks")msgs.push(addMasks(j,f.name,true));else msgs.push(f.name+" isn't a ROI Draw scans or masks file.")}catch(e){msgs.push("Couldn't open "+f.name+": "+e.message)}}
   renderScans();if(opened)openScan(opened.scans[0].tag);else{draw();renderDice()}if(msgs.length)toast(msgs.join(" "))}
 function addMasks(j,src,quiet){let msg;if(j.version!==2||!j.drawings)throw new Error("not a version 2 ROI Draw masks file");
   const who=String(j.rater||src.replace(/\.json$/i,"")).trim();

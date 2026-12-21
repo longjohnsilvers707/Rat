@@ -10,3 +10,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r tools/requirements.txt
       - run: python tests/test_roundtrip.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - run: python tests/test_nifti_parity.py

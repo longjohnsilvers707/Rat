@@ -56,8 +56,9 @@ def export_scan(tag, layers, labels=None, mask=None, plane="coronal", label=None
             a = a.reshape(a.shape[:3] + (-1,))
             if a.shape[3] != 3:
                 raise ValueError(f"{path}: a colour layer needs 3 values per voxel, found {a.shape[3]}")
-            if rgb_order:
-                a = a[..., rgb_order]
+            # colour components are taken to follow the voxel axes (as DIPY writes colour FA); reorder them so
+            # red = left-right, green = anterior-posterior, blue = superior-inferior. rgb_order overrides.
+            a = a[..., list(rgb_order) if rgb_order else [i for k in range(3) for i in range(3) if int(ornt[i][0]) == k]]
         elif a.ndim > 3:
             a = a.reshape(a.shape[:3] + (-1,))[..., 0]
         if a.shape[:3] != shape:
